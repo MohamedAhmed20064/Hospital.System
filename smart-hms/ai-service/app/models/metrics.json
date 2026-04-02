@@ -1,0 +1,12 @@
+{
+  "accuracy": 0.6694,
+  "precision": 0.3404,
+  "recall": 0.6732,
+  "f1_score": 0.4521,
+  "roc_auc": 0.7335,
+  "train_size": 85589,
+  "test_size": 21398,
+  "no_show_rate": 0.2026,
+  "best_model": "RandomForest",
+  "threshold": 0.5539
+}

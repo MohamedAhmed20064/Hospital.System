@@ -1,0 +1,974 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ──────────────────────────────────────────────
+// Existing Core Models
+// ──────────────────────────────────────────────
+// Role: ADMIN | DOCTOR | RECEPTIONIST
+// AppointmentStatus: SCHEDULED | CANCELLED | COMPLETED | NO_SHOW
+// ReportType: LAB | RADIOLOGY | NOTE
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  role         String     @default("RECEPTIONIST")
+  createdAt    DateTime   @default(now())
+  auditLogs    AuditLog[]
+
+  // Module relations
+  employee              Employee?
+  notificationPrefs     NotificationPreference[]
+  notifications         Notification[]           @relation("UserNotifications")
+  accessLogs            AccessLog[]
+  inventoryTransactions InventoryTransaction[]
+  sentInternalMessages     InternalMessage[] @relation("SenderMessages")
+  receivedInternalMessages InternalMessage[] @relation("ReceiverMessages")
+
+  @@index([email])
+}
+
+model Patient {
+  id               String          @id @default(uuid())
+  nationalId       String          @unique
+  name             String
+  gender           String
+  dob              DateTime
+  phone            String
+  address          String?
+  emergencyContact String?
+  createdAt        DateTime        @default(now())
+  appointments     Appointment[]
+  medicalReports   MedicalReport[]
+
+  // Module relations
+  doctorReviews        DoctorReview[]
+  prescriptions        Prescription[]
+  invoices             Invoice[]
+  notifications        Notification[]        @relation("PatientNotifications")
+  messages             Message[]
+  medicationAdherences MedicationAdherence[]
+  roomAssignments      RoomAssignment[]
+
+  @@index([nationalId])
+  @@index([name])
+}
+
+model Doctor {
+  id           String        @id @default(uuid())
+  name         String
+  specialty    String
+  phone        String
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  shifts       DoctorShift[]
+  appointments Appointment[]
+
+  // Module relations
+  reviews              DoctorReview[]
+  peerReviewsGiven     PeerReview[]              @relation("PeerReviewer")
+  peerReviewsReceived  PeerReview[]              @relation("PeerReviewed")
+  performanceMetrics   DoctorPerformanceMetric[]
+  prescriptions        Prescription[]
+
+  @@index([specialty])
+}
+
+model DoctorShift {
+  id        String @id @default(uuid())
+  doctorId  String
+  dayOfWeek Int    // 0=Sunday ... 6=Saturday
+  startTime String // HH:mm format
+  endTime   String // HH:mm format
+  doctor    Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId])
+}
+
+model Appointment {
+  id           String          @id @default(uuid())
+  patientId    String
+  doctorId     String
+  startAt      DateTime
+  endAt        DateTime
+  status       String          @default("SCHEDULED")
+  reason       String?
+  noshowScore  Float?
+  createdAt    DateTime        @default(now())
+  patient      Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor       Doctor          @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  report       MedicalReport?
+
+  // Module relations
+  doctorReview DoctorReview?
+  prescription Prescription?
+  invoice      Invoice?
+
+  @@index([doctorId, startAt])
+  @@index([patientId, startAt])
+}
+
+model MedicalReport {
+  id            String       @id @default(uuid())
+  patientId     String
+  appointmentId String?      @unique
+  type          String
+  title         String
+  fileUrl       String?
+  contentText   String?
+  createdAt     DateTime     @default(now())
+  patient       Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([patientId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorUserId String
+  action      String
+  entity      String
+  entityId    String
+  createdAt   DateTime @default(now())
+  actor       User     @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@index([actorUserId])
+  @@index([entity, entityId])
+}
+
+// ──────────────────────────────────────────────
+// Module 1: Doctor Evaluation System
+// ──────────────────────────────────────────────
+
+model DoctorReview {
+  id            String       @id @default(uuid())
+  patientId     String
+  doctorId      String
+  appointmentId String?      @unique
+  rating        Int          // 1-5
+  comment       String?
+  isAnonymous   Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([doctorId])
+  @@index([patientId])
+  @@index([rating])
+}
+
+model PeerReview {
+  id               String   @id @default(uuid())
+  reviewerId       String
+  reviewedDoctorId String
+  rating           Int      // 1-5
+  comment          String?
+  period           String   // e.g., "2026-Q1"
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  reviewer       Doctor @relation("PeerReviewer", fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewedDoctor Doctor @relation("PeerReviewed", fields: [reviewedDoctorId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewerId, reviewedDoctorId, period])
+  @@index([reviewedDoctorId])
+  @@index([period])
+}
+
+// MetricType: MONTHLY | QUARTERLY | YEARLY
+model DoctorPerformanceMetric {
+  id                  String   @id @default(uuid())
+  doctorId            String
+  period              String   // e.g., "2026-01", "2026-Q1", "2026"
+  metricType          String   // MONTHLY | QUARTERLY | YEARLY
+  avgPatientRating    Float    @default(0)
+  avgPeerRating       Float    @default(0)
+  totalPatientReviews Int      @default(0)
+  totalPeerReviews    Int      @default(0)
+  appointmentsCount   Int      @default(0)
+  completionRate      Float    @default(0)
+  noshowRate          Float    @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  doctor Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, period, metricType])
+  @@index([doctorId])
+  @@index([period])
+}
+
+// ──────────────────────────────────────────────
+// Module 2: Inventory Management System
+// ──────────────────────────────────────────────
+
+model Supplier {
+  id            String    @id @default(uuid())
+  name          String
+  contactPerson String?
+  email         String?
+  phone         String?
+  address       String?
+  active        Boolean   @default(true)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  purchaseOrders PurchaseOrder[]
+  inventoryItems InventoryItem[]
+
+  @@index([name])
+}
+
+// ItemCategory: MEDICATION | EQUIPMENT | SUPPLY | CONSUMABLE
+model InventoryItem {
+  id               String    @id @default(uuid())
+  sku              String    @unique
+  name             String
+  category         String    // MEDICATION | EQUIPMENT | SUPPLY | CONSUMABLE
+  description      String?
+  unit             String    // e.g., "pcs", "ml", "mg", "box"
+  reorderThreshold Int       @default(10)
+  supplierId       String?
+  medicationId     String?
+  active           Boolean   @default(true)
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  supplier   Supplier?   @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  medication Medication? @relation(fields: [medicationId], references: [id], onDelete: SetNull)
+
+  stockBatches       InventoryStock[]
+  transactions       InventoryTransaction[]
+  purchaseOrderItems PurchaseOrderItem[]
+
+  @@index([category])
+  @@index([name])
+  @@index([supplierId])
+}
+
+model InventoryStock {
+  id          String    @id @default(uuid())
+  itemId      String
+  batchNumber String?
+  quantity    Int       @default(0)
+  location    String?   // e.g., "Pharmacy", "Ward A"
+  expiryDate  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  item InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([expiryDate])
+  @@index([location])
+}
+
+// TransactionType: IN | OUT | ADJUSTMENT | RETURN | EXPIRED
+model InventoryTransaction {
+  id        String   @id @default(uuid())
+  itemId    String
+  type      String   // IN | OUT | ADJUSTMENT | RETURN | EXPIRED
+  quantity  Int
+  reason    String?
+  reference String?  // PO number, prescription ID, etc.
+  userId    String
+  createdAt DateTime @default(now())
+
+  item InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([userId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// POStatus: DRAFT | SUBMITTED | APPROVED | RECEIVED | CANCELLED
+model PurchaseOrder {
+  id          String    @id @default(uuid())
+  supplierId  String
+  status      String    @default("DRAFT")
+  totalAmount Float     @default(0)
+  notes       String?
+  orderedAt   DateTime?
+  receivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  items    PurchaseOrderItem[]
+
+  @@index([supplierId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model PurchaseOrderItem {
+  id              String @id @default(uuid())
+  purchaseOrderId String
+  itemId          String
+  quantity        Int
+  unitPrice       Float
+  receivedQty     Int    @default(0)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  item          InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@index([itemId])
+}
+
+// ──────────────────────────────────────────────
+// Module 3: Financial Management System
+// ──────────────────────────────────────────────
+
+// InvoiceStatus: DRAFT | ISSUED | PAID | PARTIALLY_PAID | OVERDUE | CANCELLED | REFUNDED
+model Invoice {
+  id            String    @id @default(uuid())
+  invoiceNumber String    @unique
+  patientId     String
+  appointmentId String?   @unique
+  status        String    @default("DRAFT")
+  subtotal      Float     @default(0)
+  tax           Float     @default(0)
+  discount      Float     @default(0)
+  totalAmount   Float     @default(0)
+  paidAmount    Float     @default(0)
+  dueDate       DateTime?
+  notes         String?
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  items          InvoiceItem[]
+  payments       Payment[]
+  insuranceClaim InsuranceClaim?
+
+  @@index([patientId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model InvoiceItem {
+  id          String @id @default(uuid())
+  invoiceId   String
+  description String
+  quantity    Int    @default(1)
+  unitPrice   Float
+  totalPrice  Float
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+// PaymentMethod: CASH | CARD | INSURANCE | BANK_TRANSFER
+// PaymentStatus: PENDING | COMPLETED | FAILED | REFUNDED
+model Payment {
+  id        String    @id @default(uuid())
+  invoiceId String
+  amount    Float
+  method    String    // CASH | CARD | INSURANCE | BANK_TRANSFER
+  status    String    @default("PENDING")
+  reference String?
+  paidAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@index([method])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ClaimStatus: SUBMITTED | UNDER_REVIEW | APPROVED | DENIED | PAID
+model InsuranceClaim {
+  id                String    @id @default(uuid())
+  invoiceId         String    @unique
+  insuranceProvider String
+  policyNumber      String
+  claimAmount       Float
+  approvedAmount    Float?
+  status            String    @default("SUBMITTED")
+  submittedAt       DateTime  @default(now())
+  resolvedAt        DateTime?
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([insuranceProvider])
+}
+
+// ──────────────────────────────────────────────
+// Module 4: Notification System
+// ──────────────────────────────────────────────
+
+// NotificationType: APPOINTMENT_REMINDER | LAB_RESULT | PRESCRIPTION | BILLING | SYSTEM | GENERAL
+// NotificationChannel: EMAIL | SMS | IN_APP
+// DeliveryStatus: PENDING | SENT | DELIVERED | FAILED | READ
+model Notification {
+  id        String    @id @default(uuid())
+  patientId String?
+  userId    String?
+  type      String    // APPOINTMENT_REMINDER | LAB_RESULT | PRESCRIPTION | BILLING | SYSTEM
+  channel   String    // EMAIL | SMS | IN_APP
+  title     String
+  body      String
+  status    String    @default("PENDING")
+  sentAt    DateTime?
+  readAt    DateTime?
+  metadata  String?   // JSON string for extra data
+  createdAt DateTime  @default(now())
+
+  patient Patient? @relation("PatientNotifications", fields: [patientId], references: [id], onDelete: Cascade)
+  user    User?    @relation("UserNotifications", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([patientId])
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model NotificationTemplate {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  type      String
+  channel   String
+  subject   String?
+  body      String   // Template with {{placeholders}}
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type, channel])
+}
+
+model NotificationPreference {
+  id        String   @id @default(uuid())
+  userId    String
+  channel   String   // EMAIL | SMS | IN_APP
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, channel])
+}
+
+// ──────────────────────────────────────────────
+// Module 5: Advanced Data Analytics
+// ──────────────────────────────────────────────
+
+// SnapshotType: DAILY | WEEKLY | MONTHLY
+model AnalyticsSnapshot {
+  id        String   @id @default(uuid())
+  type      String   // DAILY | WEEKLY | MONTHLY
+  period    String   // e.g., "2026-02-19", "2026-W08", "2026-02"
+  category  String   // hospital_kpi | patient_flow | doctor_performance | revenue
+  data      String   // JSON string with aggregated data
+  createdAt DateTime @default(now())
+
+  @@unique([type, period, category])
+  @@index([category])
+  @@index([period])
+}
+
+// PatientFlowAction: CHECKIN | CHECKOUT | TRANSFER | WAITING
+model PatientFlowRecord {
+  id          String   @id @default(uuid())
+  patientId   String
+  department  String
+  action      String   // CHECKIN | CHECKOUT | TRANSFER | WAITING
+  timestamp   DateTime @default(now())
+  waitTimeMin Int?
+  notes       String?
+
+  @@index([patientId])
+  @@index([department])
+  @@index([timestamp])
+  @@index([action])
+}
+
+// ──────────────────────────────────────────────
+// Module 6: Medication Tracking System
+// ──────────────────────────────────────────────
+
+// MedicationForm: TABLET | CAPSULE | SYRUP | INJECTION | CREAM | INHALER | DROPS | OTHER
+model Medication {
+  id           String    @id @default(uuid())
+  name         String
+  genericName  String?
+  form         String    // TABLET | CAPSULE | SYRUP | INJECTION | CREAM | INHALER | DROPS | OTHER
+  strength     String?   // e.g., "500mg", "10ml"
+  manufacturer String?
+  description  String?
+  sideEffects  String?
+  active       Boolean   @default(true)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  prescriptionItems PrescriptionItem[]
+  inventoryItems    InventoryItem[]
+
+  @@index([name])
+  @@index([genericName])
+}
+
+// PrescriptionStatus: ACTIVE | COMPLETED | CANCELLED
+model Prescription {
+  id            String   @id @default(uuid())
+  patientId     String
+  doctorId      String
+  appointmentId String?  @unique
+  notes         String?
+  status        String   @default("ACTIVE")
+  prescribedAt  DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  items PrescriptionItem[]
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+}
+
+// Frequency: ONCE_DAILY | TWICE_DAILY | THREE_TIMES_DAILY | FOUR_TIMES_DAILY | AS_NEEDED | CUSTOM
+model PrescriptionItem {
+  id             String    @id @default(uuid())
+  prescriptionId String
+  medicationId   String
+  dosage         String    // e.g., "1 tablet", "5ml"
+  frequency      String    // ONCE_DAILY | TWICE_DAILY | etc.
+  duration       String?   // e.g., "7 days", "2 weeks"
+  instructions   String?   // e.g., "Take after meals"
+  startDate      DateTime?
+  endDate        DateTime?
+
+  prescription     Prescription        @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medication       Medication          @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  adherenceRecords MedicationAdherence[]
+
+  @@index([prescriptionId])
+  @@index([medicationId])
+}
+
+// AdherenceStatus: PENDING | TAKEN | MISSED | SKIPPED | LATE
+model MedicationAdherence {
+  id                 String    @id @default(uuid())
+  prescriptionItemId String
+  patientId          String
+  scheduledAt        DateTime
+  takenAt            DateTime?
+  status             String    @default("PENDING")
+  notes              String?
+  createdAt          DateTime  @default(now())
+
+  prescriptionItem PrescriptionItem @relation(fields: [prescriptionItemId], references: [id], onDelete: Cascade)
+  patient          Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionItemId])
+  @@index([patientId])
+  @@index([scheduledAt])
+  @@index([status])
+}
+
+// ──────────────────────────────────────────────
+// Module 7: Employee Management System
+// ──────────────────────────────────────────────
+
+// Department: ADMINISTRATION | EMERGENCY | SURGERY | PEDIATRICS | CARDIOLOGY | RADIOLOGY | LABORATORY | PHARMACY | NURSING | IT
+// EmploymentStatus: ACTIVE | ON_LEAVE | SUSPENDED | TERMINATED
+model Employee {
+  id               String    @id @default(uuid())
+  userId           String?   @unique
+  employeeNumber   String    @unique
+  name             String
+  department       String
+  position         String
+  phone            String?
+  email            String?
+  hireDate         DateTime
+  terminationDate  DateTime?
+  employmentStatus String    @default("ACTIVE")
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  attendances    Attendance[]
+  employeeShifts EmployeeShift[]
+  roomAccesses   RoomAccess[]
+
+  @@index([department])
+  @@index([employmentStatus])
+  @@index([name])
+}
+
+// AttendanceStatus: PRESENT | ABSENT | LATE | HALF_DAY | ON_LEAVE
+model Attendance {
+  id         String    @id @default(uuid())
+  employeeId String
+  date       DateTime
+  checkIn    DateTime?
+  checkOut   DateTime?
+  status     String    @default("PRESENT")
+  notes      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@index([date])
+  @@index([status])
+}
+
+model EmployeeShift {
+  id         String @id @default(uuid())
+  employeeId String
+  dayOfWeek  Int    // 0=Sunday ... 6=Saturday
+  startTime  String // HH:mm
+  endTime    String // HH:mm
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+}
+
+// ──────────────────────────────────────────────
+// Module 11: Hospital Room Management System
+// ──────────────────────────────────────────────
+
+// RoomType: STANDARD | ICU | EMERGENCY | ISOLATION
+// RoomStatus: AVAILABLE | OCCUPIED | CLEANING | MAINTENANCE
+model HospitalRoom {
+  id         String   @id @default(uuid())
+  roomNumber String   @unique
+  roomType   String   @default("STANDARD") // STANDARD | ICU | EMERGENCY | ISOLATION
+  floor      Int      @default(1)
+  capacity   Int      @default(1)
+  status     String   @default("AVAILABLE") // AVAILABLE | OCCUPIED | CLEANING | MAINTENANCE
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  assignments RoomAssignment[]
+
+  @@index([roomType])
+  @@index([status])
+  @@index([floor])
+}
+
+// AssignmentStatus: ACTIVE | DISCHARGED
+model RoomAssignment {
+  id               String    @id @default(uuid())
+  patientId        String
+  roomId           String
+  admissionDate    DateTime  @default(now())
+  dischargeDate    DateTime?
+  assignmentStatus String    @default("ACTIVE") // ACTIVE | DISCHARGED
+
+  patient Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  room    HospitalRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([roomId])
+  @@index([assignmentStatus])
+}
+
+// ──────────────────────────────────────────────
+// Module 8: Security & Access Control System
+// ──────────────────────────────────────────────
+
+// AccessAction: LOGIN | LOGOUT | VIEW | CREATE | UPDATE | DELETE | EXPORT | PRINT
+model AccessLog {
+  id         String   @id @default(uuid())
+  userId     String
+  action     String   // LOGIN | LOGOUT | VIEW | CREATE | UPDATE | DELETE | EXPORT
+  resource   String   // e.g., "patients", "appointments", "reports"
+  resourceId String?
+  ipAddress  String?
+  userAgent  String?
+  metadata   String?  // JSON
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([resource])
+  @@index([createdAt])
+}
+
+// RoomType: CONSULTATION | SURGERY | WARD | LABORATORY | PHARMACY | STORAGE | SERVER_ROOM
+model Room {
+  id         String   @id @default(uuid())
+  name       String
+  roomNumber String   @unique
+  type       String   // CONSULTATION | SURGERY | WARD | LABORATORY | PHARMACY | STORAGE
+  floor      String?
+  building   String?
+  restricted Boolean  @default(false)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  accesses RoomAccess[]
+
+  @@index([type])
+}
+
+// AccessType: ENTRY | EXIT
+model RoomAccess {
+  id         String   @id @default(uuid())
+  employeeId String
+  roomId     String
+  accessType String   // ENTRY | EXIT
+  timestamp  DateTime @default(now())
+  authorized Boolean  @default(true)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([roomId])
+  @@index([timestamp])
+}
+
+// ──────────────────────────────────────────────
+// Module 9a: Internal Staff Messaging System
+// ──────────────────────────────────────────────
+
+model InternalMessage {
+  id            String    @id @default(uuid())
+  senderId      String
+  senderRole    String    // ADMIN | DOCTOR | RECEPTIONIST | PHARMACIST
+  receiverId    String
+  receiverRole  String    // ADMIN | DOCTOR | RECEPTIONIST | PHARMACIST
+  content       String
+  read          Boolean   @default(false)
+  readAt        DateTime?
+  patientId     String?   // optional context
+  appointmentId String?   // optional context
+  createdAt     DateTime  @default(now())
+
+  sender   User @relation("SenderMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("ReceiverMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([senderId, receiverId])
+  @@index([read])
+  @@index([createdAt])
+}
+
+// ──────────────────────────────────────────────
+// Module 9b: Patient Communication System
+// ──────────────────────────────────────────────
+
+// MessageChannel: EMAIL | SMS | WHATSAPP
+// MessageDirection: INBOUND | OUTBOUND
+// MessageStatus: DRAFT | QUEUED | SENT | DELIVERED | FAILED | READ
+model Message {
+  id        String    @id @default(uuid())
+  patientId String
+  channel   String    // EMAIL | SMS | WHATSAPP
+  direction String    // INBOUND | OUTBOUND
+  subject   String?
+  body      String
+  status    String    @default("DRAFT")
+  sentAt    DateTime?
+  readAt    DateTime?
+  metadata  String?   // JSON
+  createdAt DateTime  @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([channel])
+  @@index([direction])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model MessageTemplate {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  channel   String   // EMAIL | SMS | WHATSAPP
+  subject   String?
+  body      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([channel])
+}
+
+// ──────────────────────────────────────────────
+// Module 10: External Systems Integration Layer
+// ──────────────────────────────────────────────
+
+// IntegrationStatus: ACTIVE | INACTIVE | ERROR | MAINTENANCE
+model IntegrationConfig {
+  id         String    @id @default(uuid())
+  name       String    @unique
+  type       String    // INVENTORY | FINANCE | EHR | LAB | PHARMACY | CUSTOM
+  endpoint   String
+  apiKey     String?
+  secretKey  String?
+  status     String    @default("INACTIVE")
+  config     String?   // JSON for additional configuration
+  lastSyncAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  syncLogs IntegrationSyncLog[]
+
+  @@index([type])
+  @@index([status])
+}
+
+model WebhookSubscription {
+  id          String   @id @default(uuid())
+  url         String
+  events      String   // Comma-separated event types
+  secret      String?
+  active      Boolean  @default(true)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  logs WebhookLog[]
+
+  @@index([active])
+}
+
+// WebhookDeliveryStatus: PENDING | SUCCESS | FAILED | RETRYING
+model WebhookLog {
+  id             String    @id @default(uuid())
+  subscriptionId String
+  event          String
+  payload        String    // JSON
+  status         String    @default("PENDING")
+  responseCode   Int?
+  responseBody   String?
+  attempts       Int       @default(0)
+  lastAttemptAt  DateTime?
+  createdAt      DateTime  @default(now())
+
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+  @@index([event])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// SyncStatus: PENDING | IN_PROGRESS | SUCCESS | FAILED
+// SyncDirection: INBOUND | OUTBOUND | BIDIRECTIONAL
+model IntegrationSyncLog {
+  id               String    @id @default(uuid())
+  integrationId    String
+  direction        String    // INBOUND | OUTBOUND | BIDIRECTIONAL
+  entity           String    // e.g., "patient", "appointment", "inventory"
+  status           String    @default("PENDING")
+  recordsProcessed Int       @default(0)
+  recordsFailed    Int       @default(0)
+  errorMessage     String?
+  startedAt        DateTime  @default(now())
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+
+  integration IntegrationConfig @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ──────────────────────────────────────────────
+// Module 12: Pharmacy Management System
+// ──────────────────────────────────────────────
+
+// DrugCategory: ANTIBIOTIC | ANALGESIC | ANTIPYRETIC | ANTIVIRAL | ANTIFUNGAL | CARDIOVASCULAR | RESPIRATORY | GASTROINTESTINAL | DERMATOLOGICAL | NEUROLOGICAL | HORMONAL | VITAMIN | OTHER
+model Drug {
+  id            String    @id @default(uuid())
+  name          String
+  category      String    // ANTIBIOTIC | ANALGESIC | etc.
+  description   String?
+  stockQuantity Int       @default(0)
+  price         Float     @default(0)
+  expiryDate    DateTime?
+  manufacturer  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  dispensingItems DispensingItem[]
+
+  @@index([name])
+  @@index([category])
+  @@index([expiryDate])
+}
+
+// PharmacyPrescriptionStatus: PENDING | DISPENSING | COMPLETED | CANCELLED
+model PharmacyPrescription {
+  id               String   @id @default(uuid())
+  patientId        String
+  doctorId         String
+  prescriptionDate DateTime @default(now())
+  status           String   @default("PENDING") // PENDING | DISPENSING | COMPLETED | CANCELLED
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  items DispensingItem[]
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+  @@index([prescriptionDate])
+}
+
+model DispensingItem {
+  id                     String   @id @default(uuid())
+  pharmacyPrescriptionId String
+  drugId                 String
+  dosage                 String
+  quantity               Int
+  dispensed              Boolean  @default(false)
+  dispensedAt            DateTime?
+  createdAt              DateTime @default(now())
+
+  pharmacyPrescription PharmacyPrescription @relation(fields: [pharmacyPrescriptionId], references: [id], onDelete: Cascade)
+  drug                 Drug                 @relation(fields: [drugId], references: [id], onDelete: Cascade)
+
+  @@index([pharmacyPrescriptionId])
+  @@index([drugId])
+}

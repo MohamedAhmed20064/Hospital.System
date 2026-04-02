@@ -1,0 +1,12 @@
+
+> smart-hms-frontend@1.0.0 dev
+> vite --host 127.0.0.1 --port 53011 --strictPort --clearScreen false
+
+
+  [32m[1mVITE[22m v5.4.21[39m  [2mready in [0m[1m243[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m53011[22m/[39m
+[2m1:55:18 PM[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2mindex.html[22m
+[2m1:55:27 PM[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2mindex.html[22m
+[2m2:06:02 PM[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2mCute_Lamp_Login/index.html[22m
+[2m2:25:26 PM[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2mModern_lamp_with_Login/index.html[22m

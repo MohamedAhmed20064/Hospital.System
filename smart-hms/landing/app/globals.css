@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─── Base reset / typography ─── */
+@layer base {
+  html {
+    @apply scroll-smooth antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-white text-gray-900;
+    font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  ::selection {
+    @apply bg-blue-600/20 text-blue-900;
+  }
+}
+
+/* ─── Hero gradient (fallback defined here, also in tailwind config) ─── */
+@layer utilities {
+  .bg-hero-gradient {
+    background: linear-gradient(
+      135deg,
+      #0f172a 0%,
+      #1e3a8a 35%,
+      #2563eb 65%,
+      #4338ca 100%
+    );
+  }
+
+  /* ── Brand Logo Font (Ivora) ── */
+  .brand-logo {
+    font-family: 'Thorny Roses', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  }
+}
+}

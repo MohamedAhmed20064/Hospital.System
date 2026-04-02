@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" fill="none">
+  <!-- Bold "HMS" Letters - Dark Navy -->
+  <text x="20" y="230" font-family="'Arial Black', 'Impact', 'Segoe UI', sans-serif" font-size="200" font-weight="900" fill="#1a2e5a" letter-spacing="-4">HMS</text>
+
+  <!-- Caduceus Symbol (Red) centered above/between text -->
+  <g transform="translate(295, 8) scale(0.9)">
+    <!-- Top circle/orb -->
+    <circle cx="0" cy="18" r="14" fill="#c0272d"/>
+    <!-- Ring around orb -->
+    <ellipse cx="0" cy="30" rx="18" ry="6" fill="none" stroke="#c0272d" stroke-width="3.5"/>
+
+    <!-- Wings - Left -->
+    <g fill="#c0272d">
+      <!-- Left wing feathers (layered) -->
+      <path d="M-18 28 C-30 18 -55 10 -90 12 C-85 16 -60 20 -45 24 C-55 18 -80 14 -105 16 C-95 22 -70 26 -50 30 C-65 24 -90 20 -115 24 C-100 30 -75 34 -52 35 C-65 30 -85 28 -110 30 C-95 36 -70 38 -48 38 C-38 38 -25 36 -18 32Z"/>
+      <!-- Wing top feather accent -->
+      <path d="M-20 26 C-35 14 -65 6 -100 8 C-90 14 -60 18 -40 22 C-55 14 -80 8 -110 12 C-95 18 -70 22 -45 26Z" opacity="0.7"/>
+    </g>
+    <!-- Wings - Right -->
+    <g fill="#c0272d">
+      <path d="M18 28 C30 18 55 10 90 12 C85 16 60 20 45 24 C55 18 80 14 105 16 C95 22 70 26 50 30 C65 24 90 20 115 24 C100 30 75 34 52 35 C65 30 85 28 110 30 C95 36 70 38 48 38 C38 38 25 36 18 32Z"/>
+      <path d="M20 26 C35 14 65 6 100 8 C90 14 60 18 40 22 C55 14 80 8 110 12 C95 18 70 22 45 26Z" opacity="0.7"/>
+    </g>
+
+    <!-- Central Staff -->
+    <rect x="-4" y="34" width="8" height="180" rx="4" fill="#c0272d"/>
+
+    <!-- Left Serpent -->
+    <path d="M-4 50 C-22 55 -28 70 -18 82 C-8 94 6 90 8 80 C-6 88 -16 82 -14 72 C-12 62 -2 58 4 65
+             C-10 60 -20 68 -18 78 C-16 88 0 96 12 88 C-2 98 -20 100 -26 88 C-32 76 -24 60 -4 50Z"
+          fill="none" stroke="#c0272d" stroke-width="5" stroke-linecap="round"/>
+    <path d="M4 100 C-18 108 -28 124 -16 136 C-6 148 8 142 8 132 C-6 140 -16 134 -12 124 C-8 114 2 112 4 118
+             C-8 112 -18 120 -16 130 C-14 140 2 148 14 140 C0 150 -20 152 -28 140 C-34 128 -24 110 4 100Z"
+          fill="none" stroke="#c0272d" stroke-width="5" stroke-linecap="round"/>
+
+    <!-- Right Serpent -->
+    <path d="M4 50 C22 55 28 70 18 82 C8 94 -6 90 -8 80 C6 88 16 82 14 72 C12 62 2 58 -4 65
+             C10 60 20 68 18 78 C16 88 0 96 -12 88 C2 98 20 100 26 88 C32 76 24 60 4 50Z"
+          fill="none" stroke="#c0272d" stroke-width="5" stroke-linecap="round"/>
+    <path d="M-4 100 C18 108 28 124 16 136 C6 148 -8 142 -8 132 C6 140 16 134 12 124 C8 114 -2 112 -4 118
+             C8 112 18 120 16 130 C14 140 -2 148 -14 140 C0 150 20 152 28 140 C34 128 24 110 -4 100Z"
+          fill="none" stroke="#c0272d" stroke-width="5" stroke-linecap="round"/>
+
+    <!-- Staff bottom point -->
+    <path d="M0 214 L-6 200 L6 200 Z" fill="#c0272d"/>
+  </g>
+
+  <!-- Right side text - "HOSPITAL MANAGEMENT SYSTEM" stacked -->
+  <text x="530" y="120" font-family="'Arial', 'Segoe UI', sans-serif" font-size="42" font-weight="800" fill="#1a2e5a" letter-spacing="2">HOSPITAL</text>
+  <text x="530" y="170" font-family="'Arial', 'Segoe UI', sans-serif" font-size="42" font-weight="800" fill="#1a2e5a" letter-spacing="2">MANAGEMENT</text>
+  <text x="530" y="220" font-family="'Arial', 'Segoe UI', sans-serif" font-size="42" font-weight="800" fill="#1a2e5a" letter-spacing="2">SYSTEM</text>
+</svg>
